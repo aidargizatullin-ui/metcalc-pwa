@@ -1,0 +1,8 @@
+{
+  "appId": "ru.metcalc.app",
+  "appName": "MetCalc",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}

@@ -1,0 +1,127 @@
+name: Build & Release Installers (Windows EXE + Android APK)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows EXE (Setup & Portable)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Electron & electron-builder
+        run: npm install --save-dev --no-audit --no-fund electron@^33.2.0 electron-builder@^25.1.8
+
+      - name: Build web app & Windows installers
+        run: npm run dist:win
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            release/MetCalc-Windows-Setup.exe
+            release/MetCalc-Windows-Portable.exe
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Install Capacitor & add Android platform
+        run: |
+          npm install --no-audit --no-fund @capacitor/core@^6.2.0 @capacitor/cli@^6.2.0 @capacitor/android@^6.2.0
+          npx cap add android
+          npx cap sync android
+
+      - name: Set Android app icon
+        run: |
+          for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
+            if [ -d "$dir" ]; then
+              cp build/icon.png "$dir/ic_launcher.png"
+              cp build/icon.png "$dir/ic_launcher_round.png"
+              cp build/icon.png "$dir/ic_launcher_foreground.png"
+            fi
+          done
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../MetCalc-Android.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: MetCalc-Android.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: artifacts
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: artifacts
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: MetCalc v1.0.0 — Установщики для Windows и Android
+          body: |
+            ## Готовые установщики MetCalc (Калькулятор металла и сметы)
+
+            * **Windows (установщик):** `MetCalc-Windows-Setup.exe` — классический установщик с ярлыком на рабочем столе.
+            * **Windows (портативный):** `MetCalc-Windows-Portable.exe` — запускается сразу без установки.
+            * **Android:** `MetCalc-Android.apk` — скачайте на телефон и установите (при необходимости разрешите установку из неизвестных источников).
+
+            Все 9 видов металлопроката, 17 металлов, таблицы ГОСТ/ТУ и сборка сметы работают **полностью офлайн**.
+          files: |
+            artifacts/MetCalc-Windows-Setup.exe
+            artifacts/MetCalc-Windows-Portable.exe
+            artifacts/MetCalc-Android.apk
